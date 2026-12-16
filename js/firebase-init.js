@@ -75,15 +75,25 @@
         });
     }
 
-    var subscriptions = new Map();
+    // Share only equivalent Firestore queries/references, never just a path.
+    // Different filters on the same collection must keep separate listeners.
+    var subscriptions = new Set();
+    function equivalentReference(a, b) {
+        if (a === b) return true;
+        try {
+            return typeof a.isEqual === 'function' && a.isEqual(b);
+        } catch (e) {
+            return false;
+        }
+    }
     window.nexusListen = function (reference, next, error) {
-        var key = reference.path;
-        if (!key) return reference.onSnapshot(next, error);
-        var entry = subscriptions.get(key);
+        var entry = Array.from(subscriptions).find(function (candidate) {
+            return equivalentReference(candidate.reference, reference);
+        });
         var observer = { next: next, error: error };
         if (!entry) {
-            entry = { observers: new Set(), snapshot: null, stop: null };
-            subscriptions.set(key, entry);
+            entry = { reference: reference, observers: new Set(), snapshot: null, stop: null };
+            subscriptions.add(entry);
         }
         entry.observers.add(observer);
         if (entry.snapshot) next(entry.snapshot);
@@ -96,10 +106,10 @@
             });
         }
         return function () {
-            entry.observers.delete(observer);
+            if (!entry.observers.delete(observer)) return;
             if (entry.observers.size === 0) {
                 if (entry.stop) entry.stop();
-                subscriptions.delete(key);
+                subscriptions.delete(entry);
             }
         };
     };
