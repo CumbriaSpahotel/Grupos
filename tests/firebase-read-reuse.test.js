@@ -27,3 +27,36 @@ test('unsupported persistence keeps database available', async () => {
  await ctx.window.nexusPersistenceReady;
  assert.equal(ctx.window.db,db);
 });
+
+test('equivalent queries share listeners but distinct filters do not', () => {
+ const db={settings:()=>{},enablePersistence:()=>Promise.resolve()};
+ const ctx={window:{firebaseConfig:{}},firebase:{apps:[{}],firestore:()=>db},console};vm.createContext(ctx);
+ vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../js/firebase-init.js'),'utf8'),ctx);
+ let starts=0,stops=0;
+ const callbacks=new Map();
+ function query(filter) {
+  return {path:'groups',filter,isEqual(other){return this.path===other.path && this.filter===other.filter;},
+   onSnapshot(next){starts++;callbacks.set(filter,next);return ()=>{stops++;callbacks.delete(filter);};}};
+ }
+ const results=[];
+ const a=ctx.window.nexusListen(query('Guadiana'),s=>results.push(['a',s]));
+ const b=ctx.window.nexusListen(query('Cumbria'),s=>results.push(['b',s]));
+ const c=ctx.window.nexusListen(query('Guadiana'),s=>results.push(['c',s]));
+ assert.equal(starts,2);
+ callbacks.get('Guadiana')('G');
+ callbacks.get('Cumbria')('C');
+ assert.deepEqual(results,[['a','G'],['c','G'],['b','C']]);
+ a();a();assert.equal(stops,0);
+ c();assert.equal(stops,1);
+ b();assert.equal(stops,2);
+});
+test('unknown references with the same path are not conflated', () => {
+ const db={settings:()=>{},enablePersistence:()=>Promise.resolve()};
+ const ctx={window:{firebaseConfig:{}},firebase:{apps:[{}],firestore:()=>db},console};vm.createContext(ctx);
+ vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../js/firebase-init.js'),'utf8'),ctx);
+ let starts=0;
+ function ref(){return {path:'groups',onSnapshot(){starts++;return ()=>{};}};}
+ const a=ctx.window.nexusListen(ref(),()=>{});
+ const b=ctx.window.nexusListen(ref(),()=>{});
+ assert.equal(starts,2);a();b();
+});

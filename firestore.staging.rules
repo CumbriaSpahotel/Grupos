@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Candidate only. Not referenced by firebase.json. Validate role provisioning and all client flows before activation.
+    function staff() {
+      return request.auth != null && request.auth.token.hotelStaff == true;
+    }
+    function administrator() {
+      return staff() && request.auth.token.hotelAdmin == true;
+    }
+    match /groups/{groupId} {
+      allow read, create, update: if staff();
+      allow delete: if administrator();
+    }
+    match /settings/{settingId} {
+      allow read: if staff();
+      allow write: if administrator();
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
